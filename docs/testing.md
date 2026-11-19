@@ -179,8 +179,12 @@ the CUPS boundary, and the shape of the install:
   peak memory does not grow with the job   ok
   PPD the installer would write            ok
   PPD the installer writes, through CUPS   ok
+  packaged PPD through CUPS                ok
+  normalized paper sizes through CUPS      ok
   install and uninstall, in a scratch directory ok
+  DMG payload install, in a scratch directory ok
   uninstall, dry run                       ok
+  script guard regressions                 ok
 
 the scripts themselves:
   python scripts parse                     ok
@@ -191,8 +195,9 @@ everything passed.
 ```
 
 It needs no privileges and writes nothing outside the repository and one scratch directory, so
-it is safe to run at any point. `--quick` skips the two reference comparisons, which are the slow
-part - a minute or so becomes a few seconds - and it exits non-zero if anything fails, showing the
+it is safe to run at any point. `--quick` skips the four reference checks (the JBIG sweep among
+them), which are the slow part - a minute or so becomes a few seconds - and it exits non-zero if
+anything fails, showing the
 last few lines of what the failing check said.
 
 Two things it deliberately does not cover, because they need the printer or an administrator:
@@ -534,9 +539,9 @@ a cross-check against real captured rasters; both agree, and both land exactly o
 If the printer turns out to prefer what HP's own driver sends - two bits per pixel from a 12x12
 tone table, item 11 of `docs/differences.md` - the same backend invocation takes a two-bit job,
 and the README's "Making a two-bit page, the way HP's driver would" section is how it is built:
-HP's tone tables come out of the installed driver when available, otherwise the filter's
-built-in table is used; the page is screened with whichever table applies and the image is
-framed with the page items that depth implies. One command does all of it -
+The installer writes our generated tables beside the filter; HP's exact tables can be supplied
+with `P1100_TONES` for a byte-for-byte comparison. The page is screened with the table in use
+and the image is framed with the page items that depth implies. One command does all of it -
 `p1100 raster-to-zjs RASTER OUT.zjs --2bit --tone-table /tmp/twobit/sdtahs10.bin` - and the
 longer recipe in the README, which uses the reference encoder as well, is what
 `scripts/two-bit-compare.py` holds that command to. That job is the one thing that settles
@@ -688,7 +693,7 @@ thirty-nine translation lines rather than three.
 
 `scripts/rehearse-install.sh` runs install.sh with `--dest` pointed at a scratch directory and
 `--no-queue`, so every step except lpadmin happens for real: the copies and their modes, the
-optional tone tables read out of HP's driver, the PPD written into the destination, the checks run on it,
+generated tone tables, the PPD written into the destination, the checks run on it,
 and then uninstall.sh taking the lot away again. It checks what landed - the required files, the filter
 and the icon byte-identical to the build, both tone tables at their 12288 bytes when present, and the PPD's
 filter and icon paths inside the destination - what did not happen (`/Library/Printers/p1100`
@@ -880,6 +885,18 @@ queue completed and returned the queue to idle, including the two-bit screening 
 two-page duplex request. The remaining hardware observations are physical duplex ordering,
 non-plain media handling, rendered correctness of the optional raw-image layout and
 power-cycle behaviour.
+
+One additional physical check covers job recovery after an attention condition:
+
+1. Submit a short job with no paper in the tray and wait for the printer to stop.
+2. Cancel that job from the Mac, restore paper, and submit a second job.
+3. The second job must print without power-cycling the printer or recreating the queue.
+
+While the first job is stopped, the job log should show the filter waiting rather than
+exiting. After the cancellation the filter should be gone from `ps` together with the USB
+backend, and the next job should get a fresh backend. If the second job still stalls, capture
+the CUPS job log and the printer's state from `lpstat -p -v`; that separates a filter that is
+still holding the queue from a USB endpoint that did not close.
 
 ## Comparing two jobs, old driver against ours
 

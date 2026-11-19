@@ -116,10 +116,12 @@ invoked, move the same library behind an IPP Printer Application.
 ```text
 crates/p1100-protocol   ZjStream encoder + decoder. Pure. No I/O, no deps.
                         Owns the wire format and its golden tests.
-crates/p1100-raster     CUPS raster reader + 8-bit gray -> 1 bpp. Pure. No libcups.
+crates/p1100-raster     CUPS raster reader + 8-bit gray -> 1 bpp or two-bit screening. Pure.
+                        No libcups.
 crates/p1100-job        Raster stream -> printer job, a page at a time. Pure. No CUPS.
-crates/p1100-filter     The CUPS filter binary: a thin argv/stdin/stdout wrapper
-                        around p1100-job. This is the only CUPS-aware code.
+crates/p1100-filter     The CUPS filter binary: argv/stdin/stdout, the fd 3 status
+                        descriptor and the completion wait around p1100-job. This is the
+                        only CUPS-aware code.
 crates/p1100-cli        Offline tooling: inspect rasters, dump streams, encode a job
                         without involving CUPS at all.
 ```
@@ -153,7 +155,7 @@ p1100-raster    wire     stream sizes, sync words and the resource caps
                 validate      the checks every consumer applies
                 reader        pages out of a stream already in memory
                 stream        pages out of a Read, one at a time
-                mono, tone    the 1-bit conversion and HP's two-bit screening
+                mono, tone    the 1-bit conversion and the two-bit clustered-dot screening
 p1100-jbig      tables   the T.82 probability-state tables
                 qm       the QM arithmetic coder
                 encoder  header, stripes and the context model
@@ -164,12 +166,12 @@ p1100-job       options, ppd     what the caller asked for, and how it is read
                 job      the chunk sequence, streamed a page at a time
                 bitmap, pattern  the generated-bitmap path and its pages
                 timestamp        the PJL job attribute clock
-p1100-filter    side_channel, completion   the CUPS descriptors, the signals, the wait
+p1100-filter    backchannel, completion    the CUPS status descriptor and the completion wait
                 status                     the printer's PJL status reports
                 options, tones, writer     CUPS's option string, the tone tables, stdout
                 bin/p1100-usbink/{http,usb}   the command filter's HTTP request, and the
                                              USB paths that carry it (ffi, modern, legacy)
-p1100-cli       raster, job, zjs, send     one module per command family
+p1100-cli       raster, job, zjs, send, tones   one module per command family
 ```
 
 
@@ -223,9 +225,10 @@ allocation is reused, avoiding a second full-page output buffer.
 
 ## Installation shape
 
-The filter, a generated PPD and the printer icon go into `/Library/Printers/p1100/`, and a **new** queue is
-created alongside HP's rather than replacing it. HP's installation is read but never
-written. See `docs/installation.md`.
+The filter, the command filter, a generated PPD, the printer icon, the generated tone tables
+and the utility app (or a link to the one in `/Applications`) go into
+`/Library/Printers/p1100/`, and a **new** queue is created alongside HP's rather than
+replacing it. HP's installation is read but never written. See `docs/installation.md`.
 
 ## Remaining technical risk
 
@@ -247,8 +250,8 @@ and the layout CUPS applies before rasterising. The comparison is
 The uncompressed `ZJT_RAW_IMAGE` path is also implemented and selectable with
 `P1100_RAW=1`, because its payload interpretation is still an open hardware question
 and it is a useful fallback to have. The attached P1102 accepted a complete raw A4 transfer;
-`p1100-job` prepares the same 1 bpp bitmap either way,
-so choosing between the two encoders touches no other layer.
+in `Mono1`, `p1100-job` prepares the same 1 bpp bitmap either way, so choosing between the
+two encoders touches no other layer. `Screened2` requires JBIG and rejects the raw path.
 
 The remaining hardware questions are limited to paper handling and the fallback path:
 

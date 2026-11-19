@@ -185,19 +185,21 @@ The reference implementation drives the P1102 as model `2` with flags `-P -z2 -L
 - The raster handed to JBIG is **width-aligned up to a multiple of 128 pixels**
   (`w = (w + 127) & ~127`), while `ZJI_RASTER_X` keeps the true unaligned pixel width.
   Bitmap scanlines are padded to a 16-byte (128-bit) multiple.
-- The two-bit path is different in three places: HP aligns its packed row to a multiple of
-  **64 pixels**, packs two adjacent bits per logical pixel into a single **one-plane** JBIG
+- The two-bit path, HP's and ours under `Screened2`, is different in three places: it aligns
+  the packed row to a multiple of **64 pixels**, packs two adjacent bits per logical pixel into a single **one-plane** JBIG
   image whose width is `2 * align64(width)`, and rounds the image height up to a multiple of
   12. It sends `ZJI_NBIE` 1, `ZJI_RASTER_X` = `width * 2`, while `ZJI_VIDEO_X` stays `width`.
 - `ZJI_VIDEO_X` is the logical `raster_width`; `ZJI_RASTER_X` is `raster_width * bits_per_pixel`,
-  so the two are equal at one bit and double at two. `ZJI_VIDEO_BPP` is 1 for monochrome.
+  so the two are equal at one bit and double at two. `ZJI_VIDEO_BPP` is 1 on the one-bit path
+  and 2 when `Screened2` screens the page.
 
-What HP's own driver sends for this printer is not that shape. Its PPD sets
+What HP's own driver sends for this printer is that packed shape. Its PPD sets
 `cupsCompression` to 401 - and to 1 for the other resolution choice - and the driver turns
-`compression & 1` into **two** bits per pixel, so its pages carry two bi-level image entities
-where ours carry one (item 11 of `docs/differences.md` has the reading, the tone tables and
-what a two-bit implementation would need). Ours is the one-bit shape above, which is what the
-reference driver sends and what `scripts/reference-compare.py` covers.
+`compression & 1` into **two** bits per pixel, packs two adjacent bits per logical pixel into
+one JBIG image, and sets `ZJI_VIDEO_BPP` 2 with `ZJI_NBIE` 1 (item 11 of
+`docs/differences.md` has the reading and the tone tables). `Screened2` emits that shape and
+is the default; `Mono1` emits the one-bit shape above, which is what the reference driver
+sends and what `scripts/reference-compare.py` covers.
 
 ### Page size codes (`ZJI_DMPAPER`)
 
@@ -310,8 +312,9 @@ disassembly:
   compression: the payload is the packed scanlines as the caller holds them.
 - `RawBandWriter::end` closes the chunk and nothing else.
 
-That is exactly the shape we emit: one opcode-8 chunk holding the same 1 bpp bitmap the JBIG
-path would compress, at the same 128-pixel-aligned stride. What is still **UNKNOWN** is
+That is exactly the shape we emit under `Mono1`: one opcode-8 chunk holding the same 1 bpp
+bitmap the JBIG path would compress, at the same 128-pixel-aligned stride. `Screened2` is
+JBIG-only and rejects the raw path. What is still **UNKNOWN** is
 whether the device accepts it - the reference driver does not emit raw images, so nothing
 runnable confirms it end to end - and whether HP adds an item we do not, since the call
 that opens the chunk passes only the opcode. If the P1102 accepts raw, it removes the JBIG
@@ -361,8 +364,12 @@ own PPD uses the same spaced spelling for `@PJL SET DENSITY = %s`.
 That wait is what the row in Print Center reflects. CUPS keeps a job open while any of its
 filters is still running, so a filter that exits as soon as the bytes have been handed to the
 backend ends the job while the printer is still warming up, and the row disappears before the
-sheet does. The native filter now matches the reference: it flushes the job, reads fd 3 until
-the printer reports the end of the job, and only then writes `@PJL USTATUSOFF` and exits.
+sheet does. The native filter now matches the reference on the normal path: it flushes the
+job, reads fd 3 until the printer reports the end of the job, and only then writes
+`@PJL USTATUSOFF` and exits. It also treats `USTATUS JOB` `CANCELED` as terminal. HP's reader
+only logs that message and keeps waiting for an `END`, but a filter that can hold a queue
+cannot afford to wait for an end a canceled job will not produce; a terminal message without
+a preceding `START` is ignored as the previous job's.
 
 Apple's USB backend does its own part - it sets `cups-waiting-for-job-completed` and waits for
 its read thread with a bounded timeout before aborting the pending read - but that wait only
@@ -370,11 +377,16 @@ keeps a printer that answers the class status channel; the job's lifetime belong
 filter.
 
 A filter that waits cannot be allowed to wait forever, so the wait is bounded: 30 seconds for
-the printer to say anything about the job at all, 90 seconds between pages, five minutes in
-total. Running out ends it with a `WARNING:` rather than holding the queue. The 18 October
+the first `START` or page report, 90 seconds of silence after either kind of progress, five
+minutes in total. Running out ends it with a `WARNING:` rather than holding the queue. The 18 October
 log is the reason for the first of those: a job that had printed correctly was followed by
 jobs that sat for 90 seconds each and one that CUPS stopped as unresponsive, while the printer
 said nothing.
+
+Cancellation from the host is not a PJL operation. HP's filter has no signal handler; CUPS
+kills it and the USB backend closes the endpoint. The native filter does the same. It does not
+send a side-channel soft reset on `SIGTERM`, because that reset races the endpoint close and
+the printer is usually already in the attention state the user is trying to clear.
 
 ## The command path: HTTP over USB, not PJL
 
@@ -586,10 +598,10 @@ the PPD declares for the medium that was actually selected. For the default `Pap
 printer agrees with HP's codes for the non-default media; that needs hardware.
 
 Input format for our filter is therefore **8 bits per pixel, 1 colour, colour space 0
-(grayscale)**, and the filter turns that into the printer's one bit. That conversion is the one
-place in this stack where a choice shows on paper rather than on the wire: HP screens the grey
-with a threshold matrix, we compare against a fixed threshold of 128, and
-`docs/differences.md` item 11 records what that changes and why HP's screen was not reproduced.
+(grayscale)**. `Mono1` thresholds it at 128 and emits one bit per pixel; `Screened2` screens it
+through a 12x12 clustered-dot table and emits two, which is the default. That conversion is the
+one place in this stack where a choice shows on paper rather than on the wire, and
+`docs/differences.md` item 11 records the table and what changes between the two choices.
 
 ## Where the options come from
 

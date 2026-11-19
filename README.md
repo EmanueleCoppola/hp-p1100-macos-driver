@@ -14,9 +14,10 @@ writes is **byte-identical to the reference driver's** - wrapper, framing, item 
 geometry, compressed image and padding - for every option combination
 `scripts/reference-compare.py` covers; the compressed image is separately byte-identical to
 the reference encoder of the standard. The two-bit path HP's own driver uses for this printer is
-built too - HP's tone tables when they are installed, a compatible generated table otherwise,
-the screening rule read out of its code, and the whole page checked against the reference
-encoder by `scripts/two-bit-compare.py` - and it is the default. Hardware validation accepted PJL
+built too - the generated clustered-dot tables the installer ships, HP's exact tables when you
+supply them with `P1100_TONES`, the screening rule read out of HP's code, and the whole page
+checked against the reference encoder by `scripts/two-bit-compare.py` - and it is the default.
+Hardware validation accepted PJL
 and no-PJL jobs through Apple's USB backend and completed a document through the installed
 native CUPS queue; the remaining device questions are recorded in `docs/differences.md`.
 
@@ -80,6 +81,7 @@ printer wants, with no libcups dependency and no Rosetta.
 | docs/differences.md | every known difference from HP's driver, and what settles each one |
 | docs/research.md | external references and licensing implications |
 | docs/testing.md | environment constraints, how tests run today, fixtures |
+| docs/releases.md | the version number, local builds and the DMG |
 
 ## The pipeline being replaced
 
@@ -99,10 +101,11 @@ middle stage is ours.
     crates/p1100-jbig/       JBIG (T.82) compressor for the page image. Pure.
     crates/p1100-filter/     The CUPS filter binary: a thin wrapper around p1100-job.
     crates/p1100-cli/        Offline tooling: inspect rasters, dump streams, encode a job.
+    installer/               install and remove scripts used by the app and package.
+    packaging/               PPD, package metadata and DMG resources.
     scripts/                 inspection tools, test runner, PPD generator, installer.
-    assets/p1100.icns        the printer icon the queue shows, built by scripts/make-icns.py
-                             (docs/installation.md says from what, and how closely the checked-in
-                             file matches a fresh build).
+    assets/p1100.icns        the printer icon the queue shows.
+    assets/p1100-app.icns    the application icon.
     docs/                    findings, written as they are confirmed.
     fixtures/inputs/         tiny deterministic source documents.
     LICENSE                      MIT licence
@@ -143,6 +146,27 @@ Either route produces binaries that `scripts/verify-native.sh` reports as
 
 ## Installing, printing, removing
 
+### The DMG
+
+The local build is a self-contained Apple Silicon disk image:
+
+    ./scripts/build-dmg.sh
+    open dist/P1100-Utility-Driver-1.0.0.dmg
+
+Open the disk image and double-click `P1100 Utility Driver.pkg`. The package asks for the
+administrator password through the normal macOS prompt, installs the app in `/Applications`
+and the filter, icon, PPD and tone tables under `/Library/Printers/p1100`, and creates the
+`HP_LaserJet_P1100_native` queue when a P1100-family printer is connected over USB. If it is
+not connected, open the installed app after connecting it and it finishes the setup. There is
+no printer URI to enter. `Remove P1100 Driver…` in the app's menu removes the queue and
+support files.
+
+`VERSION` is the single source of truth. `scripts/version.sh current|check|bump`
+keeps Cargo and the app bundle in step; `docs/releases.md` covers local
+versioning and the DMG build.
+
+### From a checkout
+
 
 Build and test:
 
@@ -166,11 +190,10 @@ Remove it again, leaving HP's installation untouched:
     ./scripts/uninstall.sh --dry-run
     sudo ./scripts/uninstall.sh
 
-That installs the filter, the printer icon and a generated PPD into /Library/Printers/p1100,
-and creates a new queue alongside HP's. HP's exact tone tables are copied too when its driver
-is still installed; without them the filter uses its built-in compatible table. HP's
-installation is read but never written, SIP is untouched, and no kernel or system extension
-is involved.
+That installs the filter, the printer icon, a generated PPD and the two screening tables
+generated from the filter's own code into /Library/Printers/p1100, and creates a new queue
+alongside HP's. HP's installation is read but never written, SIP is untouched, and no kernel
+or system extension is involved.
 
 
 ## Using the command line tool and inspection scripts
@@ -184,6 +207,7 @@ same licence gate.
     p1100 zjs-dump        <zjs-file>
     p1100 send <job.zjs> [--device URI] [--timeout SECS]   # through Apple's backend
     p1100 wrap --bih <file> --bid <file> ... --width W --height H -o out.zjs
+    p1100 tones <dir>     # write p1100-400.tones and p1100-600.tones for the installers
 
     PY=/opt/homebrew/bin/python3.13
     $PY scripts/macho.py info   <file>          # architecture, min OS, uuid, entry
@@ -326,7 +350,7 @@ Verified by execution, on real captured data where it matters:
   would have printed the fallback page rather than reporting a problem.
 - **The install and the uninstall, executed.** `scripts/rehearse-install.sh` runs install.sh
   with `--dest` in a scratch directory and `--no-queue`, so the copies and their modes, the
-  optional tone tables read out of HP's driver, the PPD written into the destination and the checks on it,
+  generated tone tables, the PPD written into the destination and the checks on it,
   and then the uninstall that removes the lot, all happen for real. The assertions include that
   include that nothing was created at the system destination or in the print system, and the
   refusals around a recursive delete: an HP location, an Apple location, `/etc/cups`, `/`, a

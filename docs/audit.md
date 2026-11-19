@@ -149,18 +149,20 @@ JBIG and 0.47 s in both raw runs; no throughput improvement is claimed.
 ## P1102-specific behavior intentionally preserved
 
 PJL density default 3, EconoMode, JAMRECOVERY and RET settings, DMPAPER codes, media and
-source codes, the two 12288-byte HP tone tables and their cupsCompression marker selection,
+source codes, the two 12288-byte tone tables and their cupsCompression marker selection,
 the 0x5c and 0x1c JBIG option split, and the P1102 queue and device identity are unchanged.
 No protocol constant was altered without evidence.
 
-## Intentionally not changed
+## Changes made during the review
 
-- Production protocol constants, item sets, and the crate architecture: no defect found that
-  justified touching them.
-- The filter now catches CUPS cancellation signals, stops before its next output write, and
-  sends the documented CUPS side-channel soft-reset request to Apple's USB backend. Whether
-  the P1102 firmware discards a job whose bytes already reached its buffer still needs a
-  physical cancellation check.
+- Production protocol constants, item sets, and the crate architecture were left unchanged:
+  no defect was found that justified touching them.
+- The filter now treats `USTATUS JOB` `CANCELED` as terminal once this job's `START` has been
+  seen, and closes the PJL status session with `@PJL USTATUSOFF` after any wait, including a
+  timeout or a closed backchannel. It no longer sends a CUPS
+  side-channel soft reset on `SIGTERM`; HP's filter does not either, and the reset raced the
+  backend's endpoint close. Whether the P1102 now accepts the next job after a paper-out
+  cancellation still needs the physical check.
 - The Mac's default destination was initially the untouched HP queue; it is now set to
   `HP_LaserJet_P1100_native` so ordinary print-dialog jobs use the ARM64 filter.
 - No speculative P1104, P1106, P1107, P1108, or P1109 support was added; family claims are
@@ -205,17 +207,17 @@ ownership/path guards. Independent comparisons now exercise the Rust CLI directl
 
 The pipeline is CUPS PDF rasterization → native RaS3 → Rust filter → PJL/ZjStream →
 Apple's USB backend. Transport endpoint handling, USB partial writes, retries, disconnect
-recovery and status remain Apple's backend responsibility, not functionality implemented
-by this filter. The CLI bounds backend waiting using elapsed time; no device-response
-parser or host firmware loader is present.
+recovery and USB transport status remain Apple's backend responsibility. The filter reads fd 3
+for job progress and completion, but it does not map device reports to CUPS `STATE:` reasons.
+The CLI bounds backend waiting using elapsed time; no host firmware loader is present.
 
 Each job is a separate process with local encoder state; no mutable cross-job state was
 introduced. Page memory is bounded by validated page geometry, not document page count.
 A failed later page can leave an incomplete physical job; tests ensure it reports failure
 and does not append a misleading successful END_DOC. Physical recovery remains unknown.
 
-Another Mac needs a usable Rust/native build toolchain and an HP source PPD; optional
-grey screening also needs extracted HP tone tables. The current host's Xcode licence
+Another Mac needs a usable Rust/native build toolchain and an HP source PPD; grey screening
+uses the tables generated from the filter's own code. The current host's Xcode licence
 gate requires the documented direct-clang build route. No CI workflow, signed/notarized
 installer package or clean-Mac deployment was validated. The privileged queue installation
 was validated on this host; the scratch rehearsal still verifies the reversible file path.

@@ -91,8 +91,8 @@ also why the driver's strings carry the *option names* `cupsPJL`, `pjlDensity`,
 `RET=MEDIUM` or `USTATUS TIMED` literal anywhere in it, so the three lines the reference adds
 and HP does not have are exactly those.
 
-The native wrapper still differs from HP in job naming, `EOJ`, and the extra status/settings
-lines, but it now uses the language switch that the hardware visibly requires. The same test
+The native wrapper still differs from HP in job naming, the `JOBATTR` timestamp and the extra
+status/settings lines, but it now uses the language switch that the hardware visibly requires. The same test
 page that previously produced a blank sheet printed `TEST 123` after this change.
 
 The rest of the wrapper we emit matches HP's in substance: density, econo mode, jam
@@ -204,8 +204,9 @@ affect printing.**
 A second, smaller gap sits next to it, in the *print* path rather than the command path: HP's
 filter reports printer state reasons - `STATE: media-empty`, `media-needed`, `media-jam` and the
 rest of the strings listed under "Status / error vocabulary" - which it can only do by reading
-the backchannel while it works. We do not read the backchannel, so we report no state reasons
-of our own. Whether the queue loses anything by that is **UNKNOWN** and worth one observation:
+the backchannel while it works. The native filter now reads fd 3 to track the job's progress and
+completion, but it does not translate the device reports into `STATE:` reasons, so we report no
+state reasons of our own. Whether the queue loses anything by that is **UNKNOWN** and worth one observation:
 does the queue show a reason (an empty tray, a jam) when the printer is in that state? If it
 does, Apple's usb backend is reporting them and this gap costs nothing; if it does not, adding
 a backchannel read to the filter is the work.
@@ -320,9 +321,12 @@ byte-identical once this line is removed, and the two jobs are the same length.
 Width, height, resolution, media type and copy count come from the CUPS raster header, so a
 resolution or paper choice made in the print dialog flows through unchanged. Measured: the
 PPD's `600x400dpi` and `600x600dpi` both set `HWResolution[600 600]`, and the raster is
-4900x6400 either way. We emit the JBIG image at the 128-pixel aligned width (4992) while
-`RASTER_X` keeps the true 4900, which is the distinction the reference implementation
-documents as the horizontal pixel alignment.
+4900x6400 either way. Under `Mono1`, we emit the JBIG image at the 128-pixel aligned width
+(4992) while `RASTER_X` keeps the true 4900, which is the distinction the reference
+implementation documents as the horizontal pixel alignment. Under `Screened2`, the packed
+row is 64-pixel aligned, the image width is `2 * align64(width)`, the height is rounded up to
+12, and `cupsCompression & 0x3ffe` selects the 400 or 600 dpi table and a nonzero vertical
+dpi.
 
 Orientation needs nothing from the filter either, and that is measured rather than assumed:
 `cupsfilter -o landscape` produces the same 4900x6400 Letter header as the portrait job, with
@@ -337,12 +341,14 @@ same job to this filter: CUPS's page-setup filter has already done the rotation.
   resolutions, constraints and IPP reasons are the same file. Only the driver wiring
   differs, and "only" is now measured rather than asserted: generating the PPD and diffing
   it against the installed one shows two added comment lines, the `*NickName` line and its
-  sixteen localised `*.Translation NickName/` keys gaining a " (native ARM64)" suffix, the
-  raster filter line repointed at our filter, `*APPrinterIconPath` repointed at the icns we
-  install, HP's `application/vnd.cups-command` filter and `*cupsCommands` removed, and
-  `*APPrinterUtilityPath` repointed at the installed `P1100 Utility.app`.
-  Nothing else, in 1297 lines. The command is in docs/installation.md, which carries the
-  same table.
+  localised `*.Translation NickName/` keys gaining a " (native ARM64)" suffix, the complete
+  `*p1100Grey` option group in each of the thirteen languages, both filter lines repointed at
+  our binaries, `*cupsCommands` preserved so the Supplies view still asks for levels,
+  `*APPrinterIconPath` repointed at the icns we install, `*APPrinterUtilityPath` repointed at
+  our utility (the app under `/Library/Printers/p1100`, or the package's link to
+  `/Applications`), and six page-size identifiers normalized to CUPS's names.
+  Nothing else; the source PPD is 1297 lines. The command is in docs/installation.md, which
+  carries the same table.
 - **HP's queue, files and receipts are untouched**, so the change is reversible and both
   queues can coexist.
 - The 1284 device ID, the USB device path and the queue's device URI are inherited rather
@@ -395,13 +401,13 @@ bundle - a P1505 or a P1560 offers other slots and other groups - and an option 
 is a setting the queue would show, accept and never pass to the printer.
 
 
-## 11. HP sends two bits per pixel through a tone table; we send one. CONFIRMED difference
+## 11. HP sends two bits per pixel through a tone table; Screened2 now does too. CONFIRMED
 
 CUPS hands the filter 8 bits per pixel of grey (`cupsBitsPerColor 8`, `cupsColorSpace 0`), and
-something has to turn it into what the printer draws. We compare against a fixed threshold of
-128 and pack one bit per pixel, which is what `crates/p1100-raster` has done since the first
-commit and what the reference driver sends. HP does something else, and the difference is not a
-screen versus a threshold - it is a different bit depth:
+something has to turn it into what the printer draws. `Mono1` compares against a fixed
+threshold of 128 and packs one bit per pixel, which is what `crates/p1100-raster` has always
+been able to do and what the reference driver sends. `Screened2`, the default, follows HP's
+depth instead, through a 12x12 tone table:
 
 - `main` derives two values from the raster header's `cupsCompression`: `bits = (compression &
   1) + 1`, and `vdpi = compression & 0x3ffe` (falling back to `HWResolution[1]` only when that
@@ -426,12 +432,12 @@ screen versus a threshold - it is a different bit depth:
   level for grey 0, 32, 64, 96, 128, 160, 192, 224 and 255.
 
 So HP's pages carry **two bits per pixel** - four levels per pixel, from a 12x12 clustered-dot
-cell chosen by grey level - while ours carry one, thresholded at 128. The protocol is untouched
-(the page is a bitmap either way), but the appearance of anything with grey in it is not:
-antialiased text and photographs get a hard edge from us where HP would print a dot pattern, and
-the printer would have four levels to work with instead of two.
+cell chosen by grey level. `Mono1` carries one, thresholded at 128; `Screened2` carries two.
+The protocol is untouched (the page is a bitmap either way), but the appearance of anything
+with grey in it is not: under `Mono1`, antialiased text and photographs get a hard edge where
+`Screened2` prints HP's dot pattern and gives the printer four levels to work with.
 
-What matching it would take, and where it stands. The encoder is done: `p1100-jbig` writes
+What matching it took, and where it stands. The encoder is done: `p1100-jbig` writes
 single-plane and multi-plane images, and its output is byte-identical to the reference
 encoder's for the one-stripe, two-stripe and multi-plane pages in `scripts/jbig-sweep.py`.
 
@@ -441,16 +447,16 @@ once in the library (`p1100_raster::to_two_bit_packed`, reachable as
 `scripts/two-bit-compare.py`: the same page built through our conversion, our packed encoder
 and our framing, and through the tool plus the reference encoder, has to come out the same job.
 That check earned its keep immediately - it caught the aligned columns past the page width being
-padded black rather than white, where the one-bit path's padding is white and a zeroed two-bit
-margin is not. It is in the filter too, behind the `p1100Grey` option, which reads the two tables
+padded black rather than white, where the one-bit path's padding is white. The packed converter
+complements each level, so zero-filled right and bottom padding prints white. It is in the
+filter too, behind the `p1100Grey` option, which reads the two tables
 from beside its own binary or from `P1100_TONES`.
 The installer does both halves: `scripts/make-ppd.py` injects the option group, and
-`scripts/install.sh` reads the two tables out of the installed HP driver, installs them beside
-the filter, and makes `Screened2` the PPD default. `Mono1` remains selectable. A machine that
-has no HP driver left still gets the same default: the filter builds a compatible 12x12
-clustered-dot table internally and uses it when HP's files are absent. The built-in table has
-the same shape and the same four levels, but it is our generated data rather than a copy of
-HP's proprietary table.
+`scripts/install.sh` writes our generated tables beside the filter; the package ships the same
+two files, and `Screened2` is the PPD default. `Mono1` remains selectable. The filter also
+builds the same 12x12 clustered-dot tables internally and uses them when no files are present,
+so the default works without HP's driver. The tables have the same shape and the same four
+levels as HP's, but they are our generated data rather than a copy of HP's proprietary table.
 
 The item side is done with it: `PageGeometry`'s `bits_per_pixel` is what `ZJI_VIDEO_BPP` and
 `ZJI_RASTER_X` are computed from, while `ZJI_VIDEO_X` stays the logical width and `ZJI_NBIE`
@@ -467,9 +473,10 @@ HP's page items come from
 `zcups::Formatter::startPage`, which takes the depth as its third argument and reads a
 `bitsPerPixel` property, and whether plane records are written at all is behind three
 `zjs::BandWriter` flags - `sendPlaneItem`, `sendStartPlaneChunk` and `sendEndPlaneChunk` -
-which are what a two-bit implementation has to settle. The tone tables are HP's own data, so
-a legitimate implementation reads them out of the user's installed driver:
-`scripts/hp-tone-table.py --out DIR` writes them. A visual comparison on 2026-11-12 settled
+which are what a two-bit implementation has to settle. For byte-for-byte comparison with HP,
+`scripts/hp-tone-table.py --out DIR` reads HP's tables out of the installed driver, and
+`P1100_TONES` points the filter at them; the shipped tables are our generated ones. A visual
+comparison on 2026-11-12 settled
 the default: on an eBay order PDF with light grey text, the dashed rule and a pale logo, the
 one-bit path sent everything above grey 128 to white, so the light text and much of the logo
 disappeared; the same page screened through `_sdtahs10` kept them. The generated PPD now
@@ -498,18 +505,31 @@ print dialog measures. `docs/protocol.md` has the disassembly evidence.
 
 The native filter now follows the same sequence, with one addition the reference does not
 need: because a filter that waits can hold a queue open, the wait is bounded. It gives up
-after 30 seconds if the printer has said nothing at all about the job, after 90 seconds
-between pages - the timed device reports the prologue also asks for do not count as news -
+after 30 seconds without a first `START` or page report, after 90 seconds of silence once the
+job has started - the timed device reports the prologue also asks for do not count as news -
 and after five minutes in total. The job then ends with a `WARNING:` rather than disappearing
-quietly. The filter also writes nothing after the job: HP sends `@PJL USTATUSOFF` there, but
-that opens a second PJL session after the job and is not worth the risk on a printer that is
-already waiting.
+quietly. `USTATUS JOB` `CANCELED` is a distinct terminal state, not progress: a printer that
+has given up on the job would otherwise leave the queue waiting out the silence timeout while
+the next job sat behind it. This is a deliberate divergence from HP, whose reader logs
+`CANCELED` but keeps waiting for an `END` that a canceled job does not produce; a filter that
+can hold a queue cannot afford that. A terminal message that predates this job's `START` is
+ignored as the previous job's. After the wait - including a timeout or a closed backchannel -
+the filter writes `@PJL USTATUSOFF` and the final UEL, so the printer stops volunteering status
+into the following job.
+
+Cancellation itself now matches the reference too. HP's filter has no `SIGTERM` handler: CUPS
+terminates it and the backend closes the endpoint. The native filter used to send a CUPS
+side-channel soft reset from the signal handler first, which put a second USB operation in
+flight while the endpoint was already closing and while the printer was stopped for paper.
+That reset is gone; the next job starts from the UEL its own prologue carries.
 
 `crates/p1100-filter/tests/process.rs` covers it without a printer: the test hands the filter
 fd 3 as a socket pair, asserts the process is still running after the job bytes have been
-written, that a job start is not an end, and that the `USTATUS JOB` `END` is what lets it
-finish. The physical question - whether the row now survives until the paper comes out - is
-the one thing this needs the attached printer for.
+written, that a job start is not an end, that `CANCELED` ends the wait, and that the
+`USTATUS JOB` `END` is what lets it finish. It also asserts that `SIGTERM` writes nothing to
+the side channel, and that both the normal and canceled endings write `@PJL USTATUSOFF`. The
+physical question - whether the next job now recovers after paper is restored - remains the
+one thing this needs the attached printer for.
 
 ## What settles the unverified items
 
@@ -524,7 +544,7 @@ Each one maps to an observation the hardware test makes:
 | 6, media codes | whether a non-plain-paper job prints correctly, or jams or misfeeds |
 | 10, media source | settled on hardware: the PPD's `Manual` marker caused attention for ordinary jobs, so the native default is DMBIN 1 and explicit `InputSlot=Manual` remains DMBIN 4 |
 | 11, grey conversion | settled: Screened2 keeps the light grey detail that Mono1 thresholds away, and its built-in table makes it the default even without HP's driver |
-| 12, job completion | that the row in Print Center stays until the sheet is out, and that a printer which reports nothing still ends the job, after the 90-second silence warning |
+| 12, job completion | that the row in Print Center stays until the sheet is out, and that a printer which reports nothing still ends the job, after the 30-second first-signal warning (90 seconds once the job has started) |
 
 Everything else that used to be listed as uncertain - the wrapper text, the item sets and
 their order, the page geometry, the JBIG configuration, the compressed image, the chunk

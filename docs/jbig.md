@@ -48,10 +48,10 @@ easy to get wrong and produces a stream no decoder accepts.
 `JBG_DELAY_AT` (0x100) and `JBG_SDRST` (0x200) are library-level switches, not BIH fields,
 which is why the options byte is masked with 0x7f before being written.
 
-`planes` is 1 in the BIH the default path sends, and 1 is what the reference driver sends. HP's
-own driver writes **2** for this printer, because the `cupsCompression` markers in its PPD put it
-on the two-bit path; item 11 of `docs/differences.md` has that reading and the 256-entry tone
-tables behind it.
+`planes` is 1 in the BIH both native paths send, and 1 is what the reference driver sends. HP's
+own driver also sends one plane for this printer: its two-bit path packs two adjacent bits per
+logical pixel into that plane instead of writing separate planes. Item 11 of
+`docs/differences.md` has that reading and the 256-entry tone tables behind it.
 
 The encoder here writes either. `JbigEncoder::planes(n)` - and the prototype's `--planes n` -
 emits `n` planes, each one bit of the pixel value with the most significant plane first,

@@ -1,23 +1,52 @@
 # Installing and removing
 
+## The DMG
+
+The local build is a single disk image. It contains `P1100 Utility Driver.pkg`, a
+README and the licence. Double-click the package and follow the Installer steps:
+it asks for the administrator password, puts the app in `/Applications`, the
+filter and PPD in `/Library/Printers/p1100`, and creates the queue when a
+P1100-family printer is connected over USB. If the printer is not connected, open
+`P1100 Utility Driver` after connecting it and the app finishes the setup. There
+is no printer URI to supply by hand.
+
+    ./scripts/build-dmg.sh
+    open dist/P1100-Utility-Driver-1.0.0.dmg
+
+The package carries its own `p1100.ppd` and app and does not need HP's driver,
+Python or a checkout on the target Mac. `VERSION` is the single source of truth
+for the app, the bundle and the DMG name; `scripts/version.sh check` also rejects
+a clean tagged checkout whose tag disagrees with it. See
+[releases.md](releases.md).
+
+## The from-checkout installer
+
+`scripts/install.sh` remains the developer path: it reads the source PPD, builds
+the queue with `lpadmin`, and supports `--dest`/`--no-queue` for rehearsals.
+
 ## What gets installed, and where
 
-The filter, status utility, custom utility app, icon, generated PPD, two optional tone-table
+The filter, status utility, custom utility app, icon, generated PPD, two generated tone-table
 files, and a .p1100-installed ownership marker under a dedicated directory, plus one new CUPS
 queue:
 
     /Library/Printers/p1100/p1100-filter    our ARM64 CUPS filter
     /Library/Printers/p1100/p1100-usbink    the status/command filter
     /Library/Printers/p1100/p1100.ppd       generated PPD pointing at that filter
-    /Library/Printers/p1100/P1100 Utility.app custom printer utility app
+    /Library/Printers/p1100/P1100 Utility.app
+                                            what the printer's Utility action opens: the
+                                            build with scripts/install.sh, a symlink to the
+                                            app in /Applications with the package; macOS
+                                            shows the Utility tab only for a path here
     /Library/Printers/p1100/p1100-400.tones, p1100-600.tones
-                                            optional copies of HP's exact tone tables, read
-                                            out of the installed HP driver when it is present;
-                                            the filter has a compatible table built in
+                                            the two clustered-dot tables generated from
+                                            the filter's own code; the filter also carries
+                                            them, so a missing copy changes nothing
     /Library/Printers/p1100/p1100.icns      the picture the printer row shows
     CUPS queue: HP_LaserJet_P1100_native    new queue, inherits the existing device URI
 
-Nothing outside /Library/Printers/p1100 is written. Specifically:
+Nothing outside /Library/Printers/p1100 is written by the from-checkout installer; the
+package also puts the app in `/Applications/P1100 Utility Driver.app`. Specifically:
 
 - /Library/Printers/hp/** - HP's filters, frameworks, PPDs and utility - is only ever
   *read*. The source PPD is opened read-only to generate ours.
@@ -25,6 +54,8 @@ Nothing outside /Library/Printers/p1100 is written. Specifically:
 - /usr/libexec/cups/** and /etc/cups/** are not written by these scripts. lpadmin
   maintains /etc/cups/printers.conf and /etc/cups/ppd/<queue>.ppd itself, as it does for
   any queue.
+- the package's postinstall records what it did in `/var/log/p1100-install.log`;
+  `P1100_LOG` points it elsewhere for a rehearsal.
 - SIP is not disabled, and no kernel extension, DriverKit driver, system extension or
   launch daemon is installed. This is a userspace filter plus a queue definition.
 
@@ -69,11 +100,11 @@ page-size choice names while preserving their dimensions and printable areas:
 | the application/vnd.cups-raster filter line is repointed at our filter | HP's is x86_64 |
 | the application/vnd.cups-command filter line is repointed at our Rust command filter | it replaces HP's Intel-only usbink and reads the printer's USB EWS consumable report |
 | *cupsCommands is preserved | the command filter serves ReportLevels for the Supplies view |
-| *APPrinterUtilityPath points at our installed P1100 Utility.app | so the printer's utility action opens our app |
+| *APPrinterUtilityPath points at the link under /Library/Printers/p1100 | so the Utility tab exists and opens our app |
 | *APPrinterIconPath is repointed at our icns | so the row shows a picture we ship, rather than one of HP's read out of HP's directory |
 | *NickName gains a " (native ARM64)" suffix, and the localised NickName translation keys follow it | so the two queues are distinguishable in the UI, without breaking localisation |
 | six page-size identifiers use CUPS's standard names | eliminates inherited size-name warnings; the filter accepts both old and new names |
-| *OpenUI *p1100Grey is added, with a label in every language the PPD declares | the two-bit grey screening is ours rather than HP's, and a PPD that declares languages has to translate its own options - CUPS's conformance test fails every one that is missing. Screened2 is the default; the filter uses HP's tables when installed and a built-in compatible table otherwise |
+| *OpenUI *p1100Grey is added, with a label in every language the PPD declares | the two-bit grey screening is ours rather than HP's, and a PPD that declares languages has to translate its own options - CUPS's conformance test fails every one that is missing. Screened2 is the default; the installer writes our generated tables beside the filter, and the filter has the same tables built in |
 
 Other device data is preserved. Existing saved presets that refer to an old page-size name
 may need to be recreated after installing the updated PPD. You can see the exact diff before
@@ -129,24 +160,17 @@ CUPS's own notion of a printer icon is a different thing, and worth not confusin
 for byte: `/icons/<queue>.png` is one built-in picture for all of them, so nothing a driver writes
 reaches the CUPS web interface that way. The PPD key is the macOS path, and the only one.
 
-The icon we install is built by `scripts/make-icns.py` from `assets/p1102-photo.webp`, a
-photograph of this printer, with the badge on its front panel repainted: HP's mark is removed and
-"EC" is drawn in the same dark oval, in the colours the photograph uses, and everything else in the
-picture is left alone. `--drawn` builds the container in code instead, with no photograph in it at
-all, and `--from FILE` builds it from a PNG of your own; the installer takes `--icon FILE` to
-install a different one:
+The printer icon uses `assets/p1100-printer.png`. The app uses the same printer on a layered
+North Foundry blue background, in `assets/p1100-app.icns`. `scripts/make-icns.py` can rebuild either icon;
+`--drawn` uses a code-drawn picture instead, and `--from FILE` uses another image. The installer
+takes `--icon FILE` to install a different printer icon:
 
     PYTHON=/opt/homebrew/bin/python3.13
     $PYTHON scripts/make-icns.py                    # rewrite assets/p1100.icns
     $PYTHON scripts/make-icns.py --drawn            # the code-drawn picture instead
     $PYTHON scripts/make-icns.py --from my-art.png  # from a picture of your own
+    $PYTHON scripts/make-icns.py --from assets/p1100-app.png --out assets/p1100-app.icns
     $PYTHON scripts/make-icns.py --out /tmp/i.icns  # somewhere else, to compare first
-
-The checked-in `assets/p1100.icns` came from an earlier revision of the badge drawing: rebuilding
-it now changes about 15,000 of the 1.8 million pixels across the container's ten slices, every one
-of them inside a small box around the badge - 2 to 3% of the frame area, in the same place at every
-size. Two runs of the script agree byte for byte, so this is a stale artifact rather than a
-non-deterministic one, and the file in the tree is the picture the icon work was reviewed against.
 
 `install.sh` refuses an icon that is not an icns macOS can read back, by round-tripping the file
 through `iconutil` before anything is written. The failure it catches is silent by nature: a
@@ -208,7 +232,7 @@ Options:
 
 With `--dest` and `--no-queue` the whole install runs without privileges into a directory of
 your choosing, which is how `scripts/rehearse-install.sh` tries it out and takes it away again:
-the copies, the optional tone tables read out of HP's driver, the PPD and the checks on it, and then
+the copies, the generated tone tables, the PPD and the checks on it, and then
 `uninstall.sh --dest` removing the lot. What that cannot reach is the strict cupstestppd run,
 whose file checks want root-owned files; see docs/testing.md.
 
