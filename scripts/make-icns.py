@@ -7,16 +7,14 @@ than assumed: the row for HP's own queue matches /Library/Printers/hp/Icons/hp11
 mean absolute luminance error of 8/255 across the icon box, while the stock system pictures
 land between 44 and 98 away. The row is the icns file, not a generic glyph.
 
-The picture comes from assets/p1102-photo.webp, a photograph of this printer, and the badge
-on its front panel is repainted: HP's mark is removed and "EC" is drawn in the same dark
-oval, in the same two colours the photograph uses. Everything else in the picture is left
-alone, including the silver medallion around the oval and the model text beside it.
+The default picture is assets/p1100-printer.png. The earlier photograph and its badge
+repainting remain available with --photo assets/p1102-photo.webp.
 
 Two other pictures are one flag away: --drawn draws the icon in code instead (no
 photograph, so it is ours outright and scales to any size), and --from takes any PNG.
 
 Usage:
-    python3 scripts/make-icns.py                        # from the photograph, badge relabelled
+    python3 scripts/make-icns.py                        # from the printer image
     python3 scripts/make-icns.py --drawn                # the drawn icon, no photograph
     python3 scripts/make-icns.py --from art.png         # any picture, no relabelling
     python3 scripts/make-icns.py --preview /tmp/i.png   # also write a 256px preview
@@ -405,13 +403,11 @@ def decode(path, work):
 
 def main(argv):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    default_photo = os.path.join(root, 'assets', 'p1102-photo.webp')
-
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--out', default=os.path.join(root, 'assets', 'p1100.icns'))
-    ap.add_argument('--photo', default=default_photo,
-                    help='photograph to relabel and use (default assets/p1102-photo.webp)')
+    ap.add_argument('--photo', default=None,
+                    help='photograph to relabel and use (e.g. assets/p1102-photo.webp)')
     ap.add_argument('--drawn', action='store_true', help='draw the icon instead')
     ap.add_argument('--from', dest='source', default=None,
                     help='use this picture as it is, without relabelling')
@@ -430,12 +426,12 @@ def main(argv):
         if args.drawn:
             how = 'the drawn icon'
         else:
-            picture = args.source or args.photo
+            picture = args.source or args.photo or os.path.join(root, 'assets', 'p1100-printer.png')
             if not os.path.exists(picture):
                 raise SystemExit('error: %s is missing; pass --photo FILE, --from FILE or '
                                  '--drawn' % picture)
             width, height, rows = decode(picture, work)
-            if args.source is None:
+            if args.photo and args.source is None:
                 rows = relabel_badge(width, height, rows, args.badge_scale)
                 how = ('%s with the badge relabelled at %.1fx'
                        % (picture, args.badge_scale))
