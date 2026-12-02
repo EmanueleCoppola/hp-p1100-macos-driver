@@ -15,7 +15,10 @@
 
 set -eu
 
-QUEUE=HP_LaserJet_P1100_native
+QUEUE_FALLBACK=HP-LaserJet-Professional-P1100
+QUEUE=$QUEUE_FALLBACK
+QUEUE_GIVEN=0
+DISPLAY_NAME="HP LaserJet Professional P1100 (Open Source)"
 SOURCE_QUEUE=HP_LaserJet_Professional_P1102
 DEST=/Library/Printers/p1100
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -47,7 +50,7 @@ usage: $0 [--dry-run] [--force] [--queue NAME] [--source-queue NAME] [--device U
 
   --dry-run          print the commands instead of running them (no privileges needed)
   --force            replace an existing queue of the same name
-  --queue NAME       queue to create            (default $QUEUE)
+  --queue NAME       queue to create            (default: model with hyphens)
   --source-queue N   HP queue to inherit the device URI and PPD from (default $SOURCE_QUEUE)
   --device URI       use this device URI instead of reading it from the source queue
   --icon FILE        printer icon to install and point the PPD at (default $ICON)
@@ -61,7 +64,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY=1 ;;
         --force) FORCE=1 ;;
-        --queue) QUEUE=$2; shift ;;
+        --queue) QUEUE=$2; QUEUE_GIVEN=1; shift ;;
         --source-queue) SOURCE_QUEUE=$2; shift ;;
         --device) DEVICE=$2; shift ;;
         --icon) ICON=$2; shift ;;
@@ -83,6 +86,37 @@ run() {
 }
 
 die() { echo "error: $*" >&2; exit 1; }
+
+# CUPS names a USB queue from the device's product string; HP's own queue here is exactly
+# the 1284 MODEL. Keep that model name and label our queue as open source so both can coexist.
+queue_model_from_uri() {
+    uri=$1
+    model=
+    case "$uri" in
+        usb://*)
+            model=${uri#usb://}
+            model=${model#*/}
+            model=${model%%\?*}
+            model=$(printf '%s' "$model" | sed 's/%20/ /g')
+            ;;
+    esac
+    case "$model" in
+        "HP LaserJet Professional P110"[0-9]) ;;
+        *) model="HP LaserJet Professional P1100" ;;
+    esac
+    printf '%s\n' "$model"
+}
+
+queue_name_from_uri() {
+    printf '%s\n' "$(queue_model_from_uri "$1" | tr ' ' '-')"
+}
+
+dir_nonempty() {
+    for entry in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+        if [ -e "$entry" ] || [ -L "$entry" ]; then return 0; fi
+    done
+    return 1
+}
 
 # The lines of a diff against the source PPD that may legitimately change. The source arrives on
 # stdin, so a gzipped one can be decompressed into it without a temporary file.
@@ -237,13 +271,24 @@ if [ -e "$DEST" ] || [ -L "$DEST" ]; then
         [ ! -d "$DEST/P1100 Utility.app" ] ||
         ! grep -Fq "*cupsFilter: \"application/vnd.cups-raster 100 $DEST/p1100-filter\"" "$DEST/p1100.ppd";
     }; then
-        find "$DEST" -mindepth 1 -maxdepth 1 -print -quit | grep -q . \
-            && die "refusing non-empty unowned destination $DEST"
+        dir_nonempty "$DEST" && die "refusing non-empty unowned destination $DEST"
     fi
 fi
-for f in "$MARKER" p1100-filter p1100-usbink p1100.ppd p1100.icns p1100-400.tones p1100-600.tones "P1100 Utility.app"; do
+for f in "$MARKER" p1100-filter p1100-usbink p1100.ppd p1100.icns p1100-400.tones p1100-600.tones; do
     [ ! -L "$DEST/$f" ] || die "refusing known install file that is a symlink: $DEST/$f"
 done
+if [ -L "$DEST/P1100 Utility.app" ]; then
+    # The package points this at the app in /Applications; macOS needs the path here for the
+    # Printer Info Utility tab. A link to anything else is not ours to replace.
+    target=$(readlink "$DEST/P1100 Utility.app")
+    old_id=$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$target/Contents/Info.plist" 2>/dev/null || true)
+    [ "$old_id" = "org.p1100drivers.utility" ] \
+        || die "refusing a utility app link that is not ours: $DEST/P1100 Utility.app -> $target"
+elif [ -e "$DEST/P1100 Utility.app" ]; then
+    old_id=$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$DEST/P1100 Utility.app/Contents/Info.plist" 2>/dev/null || true)
+    [ "$old_id" = "org.p1100drivers.utility" ] \
+        || die "refusing to replace a foreign app at $DEST/P1100 Utility.app"
+fi
 
 # Root is what writing under /Library/Printers costs, not what this script costs. --dest points
 # it at a scratch directory instead, which is how scripts/rehearse-install.sh runs every step
@@ -316,6 +361,36 @@ if [ "$NOQUEUE" = 0 ] && [ -z "$DEVICE" ]; then
     [ -n "$DEVICE" ] || die "cannot read the device URI from queue '$SOURCE_QUEUE'; pass --device URI"
 fi
 [ "$NOQUEUE" = 1 ] || echo "device: $DEVICE"
+if [ "$NOQUEUE" = 0 ] && [ "$QUEUE_GIVEN" = 0 ]; then
+    QUEUE=$(queue_name_from_uri "$DEVICE")
+fi
+if [ "$NOQUEUE" = 0 ]; then
+    DISPLAY_NAME="$(queue_model_from_uri "$DEVICE") (Open Source)"
+fi
+
+# Earlier builds used an underscored name and then a -Native suffix. Retire either when it is
+# ours and idle, so only the model-named queue points at this driver.
+LEGACY_DEFAULT=0
+if [ "$NOQUEUE" = 0 ]; then
+    for old in HP_LaserJet_P1100_native "$QUEUE-Native"; do
+        [ "$old" = "$QUEUE" ] && continue
+        lpstat -p "$old" >/dev/null 2>&1 || continue
+        old_ppd="/etc/cups/ppd/$old.ppd"
+        if [ -f "$old_ppd" ]; then
+            grep -Fq "*cupsFilter: \"application/vnd.cups-raster 100 $DEST/p1100-filter\"" "$old_ppd" \
+                || continue
+        fi
+        if [ -n "$(lpstat -o "$old" 2>/dev/null)" ]; then
+            echo "note: the earlier queue '$old' still has jobs; leaving it in place"
+        else
+            case "$(lpstat -d 2>/dev/null)" in
+                *"system default destination: $old"*) LEGACY_DEFAULT=1 ;;
+            esac
+            echo "retiring the earlier queue '$old'"
+            run lpadmin -x "$old" 2>/dev/null || true
+        fi
+    done
+fi
 
 # --- PPD source -------------------------------------------------------------
 
@@ -369,29 +444,24 @@ run /usr/bin/install -m 0755 $OWNER "$USBINK" "$DEST/p1100-usbink"
 run /usr/bin/install -m 0644 $OWNER "$ICON" "$DEST/p1100.icns"
 run rm -rf "$DEST/P1100 Utility.app"
 run /usr/bin/ditto "$UTILITY_APP" "$DEST/P1100 Utility.app"
-# Screened2 is always the default: the filter carries a compatible clustered-dot table, so it
-# does not need HP's files to work. When the HP driver is still installed the installer also
-# copies HP's exact tables beside the filter, and the filter prefers them for byte-for-byte
-# parity with HP's own screening.
+# Screened2 is always the default. Its tables come from the filter's own generator: writing
+# them beside the filter means a job does not have to build them, and the install never
+# depends on HP's driver being present.
 GREY_DEFAULT=Screened2
-if [ "$PYTHON_OK" = 1 ] && [ -f "$REPO/scripts/hp-tone-table.py" ]; then
-    tones_tmp=$(mktemp -d -t p1100-tones) || die "cannot create a temporary directory"
-    if "$PYTHON" "$REPO/scripts/hp-tone-table.py" --out "$tones_tmp" >/dev/null 2>&1 \
-        && [ -s "$tones_tmp/sdtahs10.bin" ] && [ -s "$tones_tmp/sdtahr10.bin" ]; then
-        run /usr/bin/install -m 0644 $OWNER "$tones_tmp/sdtahs10.bin" "$DEST/p1100-400.tones"
-        run /usr/bin/install -m 0644 $OWNER "$tones_tmp/sdtahr10.bin" "$DEST/p1100-600.tones"
-    else
-        echo "note: no HP driver to read the tone tables from; the filter will use its"
-        echo "      built-in clustered-dot screening table instead."
+TONES_BIN="$REPO/target/release/p1100"
+if [ -x "$TONES_BIN" ]; then
+    run "$TONES_BIN" tones "$DEST"
+    if [ "$DRY" = 0 ]; then
+        chmod 0644 "$DEST/p1100-400.tones" "$DEST/p1100-600.tones"
+        [ "$SYSTEM" = 0 ] || chown root:wheel "$DEST/p1100-400.tones" "$DEST/p1100-600.tones"
     fi
-    rm -f "$tones_tmp/sdtahs10.bin" "$tones_tmp/sdtahr10.bin"
-    rmdir "$tones_tmp" 2>/dev/null || true
+else
+    echo "note: $TONES_BIN is missing; the filter will use the tables built into it."
 fi
 
 echo
-echo "   tone tables: HP's exact tables are copied from the installed HP driver when it is"
-echo "                present. Without it, Screened2 uses the compatible table built into the"
-echo "                filter, so no HP file is required."
+echo "   tone tables: the clustered-dot tables generated from the filter's own code are"
+echo "                written beside it, so Screened2 needs no HP file."
 if [ "$DRY" = 1 ]; then
     # Generate the PPD somewhere harmless and check it, so a dry run says something about
     # the artifact as well as about the commands.
@@ -425,10 +495,13 @@ else
     if [ "$FORCE" = 1 ] && [ "$QUEUE_EXISTS" = 1 ]; then
         run lpadmin -x "$QUEUE" 2>/dev/null || true
     fi
-    run lpadmin -p "$QUEUE" -E -v "$DEVICE" -P "$DEST/p1100.ppd"
+    run lpadmin -p "$QUEUE" -E -D "$DISPLAY_NAME" -v "$DEVICE" -P "$DEST/p1100.ppd"
     run lpadmin -p "$QUEUE" -o printer-is-shared=false
     run cupsenable "$QUEUE"
     run cupsaccept "$QUEUE"
+    if [ "$LEGACY_DEFAULT" = 1 ]; then
+        run lpadmin -d "$QUEUE"
+    fi
 fi
 
 echo

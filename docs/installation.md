@@ -43,7 +43,20 @@ queue:
                                             the filter's own code; the filter also carries
                                             them, so a missing copy changes nothing
     /Library/Printers/p1100/p1100.icns      the picture the printer row shows
-    CUPS queue: HP_LaserJet_P1100_native    new queue, inherits the existing device URI
+    CUPS queue: HP-LaserJet-Professional-P1102    new queue, inherits the existing device URI
+                Name: HP LaserJet Professional P1102 (Open Source)
+
+The queue name follows the model the USB device reports. HP's queue here is exactly the
+`MODEL` from its IEEE 1284 identity (`HP LaserJet Professional P1102`), and that string is
+also the PPD's `*Product` line. Our installer reads the same product from the device URI,
+turns its spaces into hyphens for the internal CUPS queue name because `lpadmin` rejects
+spaces there, and stores the original model plus " (Open Source)" in `printer-info`. Printer
+Info then shows that human name in **Name** and the internal name in **Device Name**, which
+is the same split HP's queue uses, with a label that makes clear this is not HP's driver. A
+P1104 on another Mac becomes `HP-LaserJet-Professional-P1104` with Name
+`HP LaserJet Professional P1104 (Open Source)`. If an earlier underscored or `-Native` queue is still present
+and belongs to this driver, an install retires it once it has no active jobs, and the new
+queue takes over the system default if the old one had it.
 
 Nothing outside /Library/Printers/p1100 is written by the from-checkout installer; the
 package also puts the app in `/Applications/P1100 Utility Driver.app`. Specifically:
@@ -68,10 +81,11 @@ untouched means the change is reversible, both queues can coexist, and if HP's d
 ever fixed there is nothing to undo. When the new queue is proven, delete the old one by
 hand if you want to.
 
-The installer does not silently change the user's default printer. Select
-`HP_LaserJet_P1100_native` in the print dialog, or set it explicitly with:
+The installer does not silently change the user's default printer, except when it retires a
+previous queue that was the default: the new model-named queue keeps that role. To select the
+P1102 queue explicitly:
 
-    lpoptions -d HP_LaserJet_P1100_native
+    lpoptions -d "HP-LaserJet-Professional-P1102"
 
 ## How CUPS finds the filter
 
@@ -102,7 +116,7 @@ page-size choice names while preserving their dimensions and printable areas:
 | *cupsCommands is preserved | the command filter serves ReportLevels for the Supplies view |
 | *APPrinterUtilityPath points at the link under /Library/Printers/p1100 | so the Utility tab exists and opens our app |
 | *APPrinterIconPath is repointed at our icns | so the row shows a picture we ship, rather than one of HP's read out of HP's directory |
-| *NickName gains a " (native ARM64)" suffix, and the localised NickName translation keys follow it | so the two queues are distinguishable in the UI, without breaking localisation |
+| *NickName becomes the model name, and the localised NickName translation keys follow it | HP's driver-version suffix is removed so Printer Info does not show a version we did not ship, without breaking localisation |
 | six page-size identifiers use CUPS's standard names | eliminates inherited size-name warnings; the filter accepts both old and new names |
 | *OpenUI *p1100Grey is added, with a label in every language the PPD declares | the two-bit grey screening is ours rather than HP's, and a PPD that declares languages has to translate its own options - CUPS's conformance test fails every one that is missing. Screened2 is the default; the installer writes our generated tables beside the filter, and the filter has the same tables built in |
 
@@ -192,7 +206,7 @@ holds an absolute path and does not care which directory it names.
 To add the utility to an existing p1100 queue without deleting the queue, build the app and run:
 
     ./native/build-app.sh
-    sudo ./scripts/install-utility.sh HP_LaserJet_P1100_native
+    sudo ./scripts/install-utility.sh "HP-LaserJet-Professional-P1102"
 
 This updates that queue's PPD and installs the app under `/Library/Printers/p1100`. The exact
 location of the utility action in System Settings still needs confirmation on the target macOS.
@@ -222,7 +236,7 @@ reaches `lpadmin`.
 
 Options:
 
-    --queue NAME        queue to create              (default HP_LaserJet_P1100_native)
+    --queue NAME        queue to create              (default: the device model, spaces as hyphens)
     --source-queue N    queue to inherit the device URI and PPD from
                                                      (default HP_LaserJet_Professional_P1102)
     --device URI        use this device URI instead of reading it from the source queue
@@ -263,19 +277,19 @@ symlinks; uninstallation removes only named entries without following them recur
     file /Library/Printers/p1100/p1100-filter     # expect Mach-O 64-bit executable arm64
 
     # the queue exists and points at our PPD
-    lpstat -v HP_LaserJet_P1100_native
-    grep cupsFilter /etc/cups/ppd/HP_LaserJet_P1100_native.ppd
+    lpstat -v "HP-LaserJet-Professional-P1102"
+    grep cupsFilter "/etc/cups/ppd/HP-LaserJet-Professional-P1102.ppd"
 
     # and it points the icon at ours, which is installed beside it
-    grep APPrinterIconPath /etc/cups/ppd/HP_LaserJet_P1100_native.ppd
+    grep APPrinterIconPath "/etc/cups/ppd/HP-LaserJet-Professional-P1102.ppd"
     file /Library/Printers/p1100/p1100.icns     # expect "Mac OS X icon"
 
     # CUPS's own conformance test, against the file as it was installed
-    /usr/bin/cupstestppd /etc/cups/ppd/HP_LaserJet_P1100_native.ppd     # expect "PASS"
+    /usr/bin/cupstestppd "/etc/cups/ppd/HP-LaserJet-Professional-P1102.ppd"  # expect "PASS"
 
     # print something and watch the job
-    lp -d HP_LaserJet_P1100_native /path/to/file.pdf
-    lpstat -o HP_LaserJet_P1100_native
+    lp -d "HP-LaserJet-Professional-P1102" /path/to/file.pdf
+    lpstat -o "HP-LaserJet-Professional-P1102"
 
     # CUPS writes filter stderr to the job log
     log show --predicate 'process == "cupsd"' --last 5m
@@ -313,7 +327,7 @@ in docs/testing.md and then this installer are for.
 
 If a script fails halfway, this fully reverses it:
 
-    lpadmin -x HP_LaserJet_P1100_native     # ignore an error if it does not exist
+    lpadmin -x "HP-LaserJet-Professional-P1102"   # ignore an error if it does not exist
     sudo rm -rf /Library/Printers/p1100
 
 ## Before you install: test the printer without building anything

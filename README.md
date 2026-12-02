@@ -155,11 +155,16 @@ The local build is a self-contained Apple Silicon disk image:
 
 Open the disk image and double-click `P1100 Utility Driver.pkg`. The package asks for the
 administrator password through the normal macOS prompt, installs the app in `/Applications`
-and the filter, icon, PPD and tone tables under `/Library/Printers/p1100`, and creates the
-`HP_LaserJet_P1100_native` queue when a P1100-family printer is connected over USB. If it is
+and the filter, icon, PPD and tone tables under `/Library/Printers/p1100`, and creates a queue
+named after the connected model, for example `HP-LaserJet-Professional-P1102`, when a
+P1100-family printer is connected over USB. If it is
 not connected, open the installed app after connecting it and it finishes the setup. There is
 no printer URI to enter. `Remove P1100 Driver…` in the app's menu removes the queue and
 support files.
+
+In Printer Info the human name carries an `(Open Source)` suffix, for example
+`HP LaserJet Professional P1102 (Open Source)`; the Device Name is the internal sanitized
+queue name, because CUPS does not accept spaces there.
 
 `VERSION` is the single source of truth. `scripts/version.sh current|check|bump`
 keeps Cargo and the app bundle in step; `docs/releases.md` covers local
@@ -181,8 +186,8 @@ Install (see docs/installation.md for what lands where, and why):
 
 Print:
 
-    lp -d HP_LaserJet_P1100_native /path/to/file.pdf
-    lpstat -o HP_LaserJet_P1100_native                  # job state
+    lp -d "HP-LaserJet-Professional-P1102" /path/to/file.pdf
+    lpstat -o "HP-LaserJet-Professional-P1102"                 # job state
     log show --predicate 'process == "cupsd"' --last 5m # the job log, including filter stderr
 
 Remove it again, leaving HP's installation untouched:

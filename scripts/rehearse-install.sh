@@ -77,7 +77,14 @@ echo 'rehearsing the install, into a scratch directory'
 # target/P1100 Utility.app; this tiny temporary bundle exercises the same copy and PPD paths.
 UTILITY_SOURCE="$work/P1100 Utility.app"
 mkdir -p "$UTILITY_SOURCE/Contents/MacOS"
-printf '%s\n' 'rehearsal utility bundle' >"$UTILITY_SOURCE/Contents/Info.plist"
+cat >"$UTILITY_SOURCE/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>org.p1100drivers.utility</string>
+<key>CFBundleExecutable</key><string>P1100Utility</string>
+</dict></plist>
+PLIST
 printf '%s\n' '#!/bin/sh' >"$UTILITY_SOURCE/Contents/MacOS/P1100Utility"
 printf '%s\n' '#!/bin/sh' >"$UTILITY_SOURCE/Contents/MacOS/p1100-inquire"
 chmod +x "$UTILITY_SOURCE/Contents/MacOS/P1100Utility" "$UTILITY_SOURCE/Contents/MacOS/p1100-inquire"

@@ -28,7 +28,8 @@ Nine direct jobs were accepted through Apple's backend: A4 square with PJL (747 
 same A4 square without PJL (452 bytes), Letter text (819 bytes), Legal border (791 bytes),
 A4 grey (1111 bytes), and A4 blank, horizontal-line, vertical-line and checker patterns
 without PJL (440, 452, 448 and 1432 bytes). Each backend run wrote the complete job and
-returned after the device exchange. Text submitted through `HP_LaserJet_P1100_native`
+returned after the device exchange. Text submitted through the native queue (then named
+`HP_LaserJet_P1100_native`)
 completed as CUPS job 402; the Screened2 job 403 and two-page duplex job 404 also completed
 and left the queue idle. A further CUPS job 408 using the PPD's `MediaType=Heavy111-130g`
 choice also completed; the printer's paper handling and the visual result still need a human
@@ -163,8 +164,8 @@ No protocol constant was altered without evidence.
   side-channel soft reset on `SIGTERM`; HP's filter does not either, and the reset raced the
   backend's endpoint close. Whether the P1102 now accepts the next job after a paper-out
   cancellation still needs the physical check.
-- The Mac's default destination was initially the untouched HP queue; it is now set to
-  `HP_LaserJet_P1100_native` so ordinary print-dialog jobs use the ARM64 filter.
+- The Mac's default destination was initially the untouched HP queue; it is now set to the
+  native queue so ordinary print-dialog jobs use the ARM64 filter.
 - No speculative P1104, P1106, P1107, P1108, or P1109 support was added; family claims are
   now scoped to what is actually verified.
 

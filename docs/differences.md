@@ -341,7 +341,8 @@ same job to this filter: CUPS's page-setup filter has already done the rotation.
   resolutions, constraints and IPP reasons are the same file. Only the driver wiring
   differs, and "only" is now measured rather than asserted: generating the PPD and diffing
   it against the installed one shows two added comment lines, the `*NickName` line and its
-  localised `*.Translation NickName/` keys gaining a " (native ARM64)" suffix, the complete
+  localised `*.Translation NickName/` keys normalised to the model name (HP's driver-version
+  suffix removed), the complete
   `*p1100Grey` option group in each of the thirteen languages, both filter lines repointed at
   our binaries, `*cupsCommands` preserved so the Supplies view still asks for levels,
   `*APPrinterIconPath` repointed at the icns we install, `*APPrinterUtilityPath` repointed at

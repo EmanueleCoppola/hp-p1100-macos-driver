@@ -2,17 +2,26 @@
 # Install the printer utility and update an existing p1100 CUPS queue in place.
 set -eu
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-QUEUE=${1:-HP_LaserJet_P1100_native}
+QUEUE=
+if [ -f /Library/Printers/p1100/.p1100-installed ]; then
+    QUEUE=$(sed -n 's/^queue=//p' /Library/Printers/p1100/.p1100-installed | head -1)
+fi
+QUEUE=${1:-${QUEUE:-HP-LaserJet-Professional-P1100}}
 DEST=/Library/Printers/p1100
 APP="$REPO/target/P1100 Utility.app"
 PPD="/etc/cups/ppd/$QUEUE.ppd"
 
-case "$QUEUE" in ''|*[!a-zA-Z0-9_.-]*) echo 'error: invalid queue name' >&2; exit 1 ;; esac
+case "$QUEUE" in ''|*/*|*'#'*) echo 'error: invalid queue name' >&2; exit 1 ;; esac
 [ "$(id -u)" -eq 0 ] || { echo "error: run sudo $0 $QUEUE" >&2; exit 1; }
 [ -f "$DEST/.p1100-installed" ] && [ ! -L "$DEST" ] || { echo 'error: p1100 installation not found' >&2; exit 1; }
 [ -f "$PPD" ] && [ ! -L "$PPD" ] && grep -Fq "*cupsFilter: \"application/vnd.cups-raster 100 $DEST/p1100-filter\"" "$PPD" || { echo 'error: queue is not using this p1100 driver' >&2; exit 1; }
 [ -x "$APP/Contents/MacOS/P1100Utility" ] && [ -x "$APP/Contents/MacOS/p1100-inquire" ] && [ -f "$APP/Contents/Info.plist" ] || { echo 'error: build the utility first with ./native/build-app.sh' >&2; exit 1; }
-[ ! -L "$DEST/P1100 Utility.app" ] || { echo 'error: refusing symlink utility destination' >&2; exit 1; }
+if [ -L "$DEST/P1100 Utility.app" ]; then
+    target=$(readlink "$DEST/P1100 Utility.app")
+    old_id=$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$target/Contents/Info.plist" 2>/dev/null || true)
+    [ "$old_id" = org.p1100drivers.utility ] \
+        || { echo 'error: refusing a utility link that is not ours' >&2; exit 1; }
+fi
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/p1100-utility.XXXXXXXX")
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM

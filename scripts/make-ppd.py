@@ -15,7 +15,7 @@ Rewritten:
   *APPrinterIconPath                                          -> our own .icns, with --icon
   *APPrinterUtilityPath                                       -> our utility app, with --utility
 Relabelled:
-  *NickName gains a suffix so the queue is distinguishable in the UI.
+  *NickName becomes the PPD's model name (plus --suffix, if given), dropping HP's version.
   page-size choice identifiers are changed to CUPS's canonical names
 
 Added:
@@ -30,7 +30,7 @@ built-in conversion rules - a queue that prints the wrong raster rather than ref
 
 Usage:
     python3 scripts/make-ppd.py <source.ppd[.gz]> <filter-path> <out.ppd>
-                                [--command-filter PATH] [--suffix " (native ARM64)"] [--icon PATH.icns]
+                                [--command-filter PATH] [--suffix "..."] [--icon PATH.icns]
                                 [--utility PATH.app]
                                 [--default-grey Mono1|Screened2]
 """
@@ -171,6 +171,7 @@ def rewrite(data, filter_path, suffix, icon_path=None, command_filter=None,
     icon_written = False
     old_nick = None
     new_nick = None
+    model_name = None
     for raw in stripped:
         line = normalize_sizes(raw).decode('latin1')
         low = line.lower()
@@ -232,10 +233,18 @@ def rewrite(data, filter_path, suffix, icon_path=None, command_filter=None,
                 continue
             out.append(line)
             continue
+        if line.startswith('*ModelName'):
+            if ':' in line:
+                model_name = line.split(':', 1)[1].strip().strip('"')
+            out.append(line)
+            continue
         if line.startswith('*NickName'):
             old_nick = line.split(':', 1)[1].strip().strip('"') if ':' in line else ''
-            new_nick = old_nick + suffix
-            out.append(line.rstrip() + suffix)
+            # HP's NickName carries its driver version; ours is the model plus an optional
+            # caller-supplied suffix, so the Printer Info Model field does not claim a
+            # version we did not ship.
+            new_nick = (model_name or old_nick) + suffix
+            out.append('*NickName: "%s"' % new_nick)
             continue
         if line.startswith('*ShortNickName'):
             out.append(line)
@@ -277,7 +286,7 @@ def main(argv):
         sys.stdout.buffer.write(normalize_sizes(sys.stdin.buffer.read()))
         return 0
     args = [a for a in argv[1:] if not a.startswith('--')]
-    suffix = ' (native ARM64)'
+    suffix = ''
     if '--suffix' in argv:
         suffix = argv[argv.index('--suffix') + 1]
         args = [a for a in args if a != suffix]
