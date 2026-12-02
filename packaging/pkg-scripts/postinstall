@@ -1,0 +1,128 @@
+#!/bin/sh
+# Installer postinstall: create or update the CUPS queue and record the version.
+# The pkg payload has already copied the filter, PPD, icon and app at this point.
+
+set -u
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+
+DEST=${P1100_DEST:-/Library/Printers/p1100}
+APP=${P1100_APP:-/Applications/P1100 Utility Driver.app}
+QUEUE=HP-LaserJet-Professional-P1100
+MARKER=$DEST/.p1100-installed
+VERSION=__VERSION__
+LOG=${P1100_LOG:-/var/log/p1100-install.log}
+
+exec >>"$LOG" 2>&1
+echo "=== P1100 Utility Driver $VERSION postinstall $(date -u '+%Y-%m-%dT%H:%M:%SZ') ==="
+
+UTILITY_LINK="$DEST/P1100 Utility.app"
+if [ -d "$UTILITY_LINK" ] && [ ! -L "$UTILITY_LINK" ]; then
+    old_id=$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$UTILITY_LINK/Contents/Info.plist" 2>/dev/null || true)
+    [ "$old_id" = "org.p1100drivers.utility" ] && rm -rf "$UTILITY_LINK"
+fi
+if [ -e "$UTILITY_LINK" ] && [ ! -L "$UTILITY_LINK" ]; then
+    echo "warning: leaving foreign item $UTILITY_LINK alone"
+    UTILITY_LINK=$APP
+fi
+if [ -d "/Applications/P1100 Utility.app" ]; then
+    old_id=$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "/Applications/P1100 Utility.app/Contents/Info.plist" 2>/dev/null || true)
+    [ "$old_id" = "org.p1100drivers.utility" ] && rm -rf "/Applications/P1100 Utility.app"
+fi
+
+if [ -d "$APP" ]; then
+    if [ -L "$UTILITY_LINK" ]; then
+        target=$(/usr/bin/readlink "$UTILITY_LINK")
+        old_id=$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$target/Contents/Info.plist" 2>/dev/null || true)
+        if [ "$old_id" != "org.p1100drivers.utility" ]; then
+            echo "warning: leaving foreign link $UTILITY_LINK alone"
+            UTILITY_LINK=$APP
+        fi
+    fi
+    if [ "$UTILITY_LINK" = "$DEST/P1100 Utility.app" ]; then
+        /bin/ln -sfn "$APP" "$UTILITY_LINK" \
+            || echo "warning: could not link the utility at $UTILITY_LINK"
+    fi
+fi
+
+if [ -f "$DEST/p1100.ppd" ]; then
+    /usr/bin/sed -i '' "s|^\\*APPrinterUtilityPath:.*|*APPrinterUtilityPath: \"$UTILITY_LINK\"|" "$DEST/p1100.ppd"
+fi
+
+if [ "${P1100_NO_QUEUE:-0}" = 1 ]; then
+    echo "test mode: queue creation skipped"
+    exit 0
+fi
+
+DEVICE=
+for source_queue in HP_LaserJet_Professional_P1102 HP_LaserJet_Professional_P1100; do
+    DEVICE=$(/usr/bin/lpstat -v "$source_queue" 2>/dev/null | /usr/bin/sed -n 's/^device for [^:]*: //p' || true)
+    [ -n "$DEVICE" ] && break
+done
+if [ -z "$DEVICE" ]; then
+    DEVICE=$(/usr/bin/lpstat -v 2>/dev/null | /usr/bin/awk -F': ' 'tolower($0) ~ /p1102|p1100|p1104|p1106|p1107|p1108|p1109/ {print $2; exit}' || true)
+fi
+if [ -z "$DEVICE" ]; then
+    DEVICE=$(/usr/sbin/lpinfo -v 2>/dev/null | /usr/bin/awk 'tolower($0) ~ /usb:\/\// && tolower($0) ~ /p1102|p1100|p1104|p1106|p1107|p1108|p1109/ {print $2; exit}' || true)
+fi
+
+if [ -z "$DEVICE" ]; then
+    echo "no P1100 printer connected; the app will finish setup when it is opened"
+    rm -f "$MARKER"
+    exit 0
+fi
+
+echo "printer: $DEVICE"
+model=${DEVICE#usb://}
+model=${model#*/}
+model=${model%%\?*}
+model=$(printf '%s' "$model" | /usr/bin/sed 's/%20/ /g')
+case "$model" in
+    "HP LaserJet Professional P110"[0-9]) ;;
+    *) model="HP LaserJet Professional P1100" ;;
+esac
+QUEUE=$(printf '%s' "$model" | /usr/bin/tr ' ' '-')
+DISPLAY_NAME="$model (Open Source)"
+echo "queue: $QUEUE"
+LEGACY_DEFAULT=0
+for old in HP_LaserJet_P1100_native "$QUEUE-Native"; do
+    [ "$old" = "$QUEUE" ] && continue
+    /usr/bin/lpstat -p "$old" >/dev/null 2>&1 || continue
+    old_ppd="/etc/cups/ppd/$old.ppd"
+    if [ -f "$old_ppd" ]; then
+        /usr/bin/grep -Fq "*cupsFilter: \"application/vnd.cups-raster 100 $DEST/p1100-filter\"" "$old_ppd" \
+            || continue
+    fi
+    [ -z "$(/usr/bin/lpstat -o "$old" 2>/dev/null)" ] || continue
+    case "$(/usr/bin/lpstat -d 2>/dev/null)" in
+        *"system default destination: $old"*) LEGACY_DEFAULT=1 ;;
+    esac
+    /usr/sbin/lpadmin -x "$old" >/dev/null 2>&1 || true
+    echo "retired the earlier queue: $old"
+done
+if /usr/bin/lpstat -p "$QUEUE" >/dev/null 2>&1; then
+    queue_ppd=/etc/cups/ppd/$QUEUE.ppd
+    if [ -f "$queue_ppd" ] && ! /usr/bin/grep -Fq "*cupsFilter: \"application/vnd.cups-raster 100 $DEST/p1100-filter\"" "$queue_ppd"; then
+        echo "queue $QUEUE exists but does not belong to this driver; leaving it alone"
+        rm -f "$MARKER"
+        exit 0
+    fi
+fi
+
+if /usr/sbin/lpadmin -p "$QUEUE" -E -D "$DISPLAY_NAME" -v "$DEVICE" -P "$DEST/p1100.ppd"; then
+    /usr/sbin/lpadmin -p "$QUEUE" -o printer-is-shared=false >/dev/null 2>&1 || true
+    /usr/sbin/cupsenable "$QUEUE" >/dev/null 2>&1 || true
+    /usr/sbin/cupsaccept "$QUEUE" >/dev/null 2>&1 || true
+    if [ "$LEGACY_DEFAULT" = 1 ]; then
+        /usr/sbin/lpadmin -d "$QUEUE" >/dev/null 2>&1 || true
+    fi
+    printf 'version=%s\ninstalled=%s\nqueue=%s\n' "$VERSION" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$QUEUE" > "$MARKER"
+    chmod 0644 "$MARKER"
+    chown root:wheel "$MARKER" 2>/dev/null || true
+    echo "queue $QUEUE created"
+else
+    echo "lpadmin failed; the app will finish setup when it is opened"
+    rm -f "$MARKER"
+fi
+
+exit 0

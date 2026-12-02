@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+         color: #1d1d1f; margin: 0; }
+  h2 { font-size: 19px; line-height: 1.2; margin: 0 0 12px; }
+  h3 { font-size: 14px; margin: 18px 0 6px; }
+  p { margin: 0 0 10px; }
+  table { border-collapse: collapse; margin: 2px 0 12px; }
+  td { padding: 2px 14px 2px 0; vertical-align: top; }
+  td:first-child { white-space: nowrap; color: #6e6e73; }
+  code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .note { padding-left: 12px; border-left: 3px solid #0a84ff; }
+</style>
+</head>
+<body>
+<h2>P1100 Utility Driver</h2>
+<p>Open-source macOS driver for the HP LaserJet Professional P1100 family:
+P1100, P1102, P1104, P1106, P1107, P1108 and P1109.</p>
+
+<p class="note"><b>Provided as is, without warranty of any kind, express or implied.</b><br>
+This is an independent implementation, not an HP product. HP's original driver and
+installation are not modified.</p>
+
+<h3>What gets installed</h3>
+<table>
+  <tr><td>Utility</td><td><code>/Applications/P1100 Utility Driver.app</code></td></tr>
+  <tr><td>Driver</td><td>CUPS filter and PPD in <code>/Library/Printers/p1100</code></td></tr>
+  <tr><td>Queue</td><td>Named after the connected model, for example
+    <code>HP-LaserJet-Professional-P1102</code></td></tr>
+</table>
+<p>The visible printer name carries an <b>(Open Source)</b> suffix in Printer Info,
+so it is distinct from HP's queue.</p>
+
+<h3>Before installing</h3>
+<p>Connect the printer over USB and switch it on. The installer writes the app to
+<code>/Applications</code> and the driver support files to
+<code>/Library/Printers/p1100</code>; like any system printer installation, it asks
+for an administrator password.</p>
+
+<h3>After installing</h3>
+<p>If the printer was connected, the print queue is ready. If it was not, open
+<b>P1100 Utility Driver</b> from Applications after connecting it; the app finishes
+the queue setup. Use <b>Remove P1100 Driver…</b> in the app's menu to remove the
+queue and support files.</p>
+
+<h3>Requirements</h3>
+<p>Apple Silicon Mac (arm64), macOS 13 or later, and an HP LaserJet Professional
+P1100-family printer connected over USB.</p>
+
+<h3>Licence</h3>
+<p>MIT. The full licence is on the next page and in <code>LICENSE.txt</code> in the
+disk image.</p>
+</body>
+</html>

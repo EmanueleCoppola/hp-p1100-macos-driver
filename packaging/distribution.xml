@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>P1100 Utility Driver</title>
+    <organization>org.p1100drivers</organization>
+    <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>
+    <options customize="never" require-scripts="true" rootVolumeOnly="true" hostArchitectures="arm64"/>
+    <welcome file="welcome.html"/>
+    <readme file="readme.html"/>
+    <license file="LICENSE.rtf"/>
+    <conclusion file="conclusion.html"/>
+    <icon file="installer.icns"/>
+    <choices-outline>
+        <line choice="default">
+            <line choice="org.p1100drivers.driver"/>
+        </line>
+    </choices-outline>
+    <choice id="default" title="Standard Install" description="Install the driver for all users of this computer."/>
+    <choice id="org.p1100drivers.driver" visible="false" title="P1100 Utility Driver" description="Native CUPS filter, PPD, utility app and the model-named print queue.">
+        <pkg-ref id="org.p1100drivers.driver"/>
+    </choice>
+    <pkg-ref id="org.p1100drivers.driver" version="__VERSION__" onConclusion="none">P1100-Driver-component.pkg</pkg-ref>
+</installer-gui-script>

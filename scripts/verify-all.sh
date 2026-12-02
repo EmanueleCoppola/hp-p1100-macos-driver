@@ -88,6 +88,7 @@ run 'peak memory does not grow with the job' "$PY" scripts/memory-check.py
 # that never ran.
 run 'PPD the installer would write' env PYTHON="$PY" ./scripts/install.sh --dry-run --no-queue
 run 'PPD the installer writes, through CUPS' "$PY" scripts/ppd-compare.py
+run 'packaged PPD through CUPS' "$PY" scripts/packaged-ppd.py
 check_normalized_sizes() {
     src=/etc/cups/ppd/HP_LaserJet_Professional_P1102.ppd
     [ -f "$src" ] || src=/Library/Printers/PPDs/Contents/Resources/hp1100.ppd.gz
@@ -97,13 +98,14 @@ check_normalized_sizes() {
 }
 run 'normalized paper sizes through CUPS' check_normalized_sizes
 run 'install and uninstall, in a scratch directory' ./scripts/rehearse-install.sh
+run 'DMG payload install, in a scratch directory' ./scripts/rehearse-dmg-install.sh
 run 'uninstall, dry run' ./scripts/uninstall.sh --dry-run
 run 'script guard regressions' ./scripts/test-script-guards.sh
 echo
 echo 'the scripts themselves:'
 # Every script has to parse, including the ones nothing above calls.
 py_ok=1; "$PY" -m py_compile scripts/*.py >/dev/null 2>&1 || py_ok=0
-sh_ok=1; for f in scripts/*.sh; do sh -n "$f" || sh_ok=0; done
+sh_ok=1; for f in scripts/*.sh installer/*.sh; do sh -n "$f" || sh_ok=0; done
 node_ok=1; for f in scripts/*.mjs; do node --check "$f" >/dev/null 2>&1 || node_ok=0; done
 for pair in "python:$py_ok" "shell:$sh_ok" "node:$node_ok"; do
     case $pair in
