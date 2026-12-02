@@ -1,4 +1,6 @@
-/* Exercise the actual SDK-based endpoint/open policy without touching USB or CUPS. */
+/* Exercise the actual SDK-based endpoint/open policy without touching USB or CUPS. Including
+ * main.c with its main renamed lets the real open/close code run against a fake interface
+ * vtable, so endpoint and ownership rules are tested rather than a second copy of them. */
 #define main inquiry_cli_main
 #include "main.c"
 #undef main

@@ -1,3 +1,6 @@
+// Top-level assertions for the PJL bytes the app sends. This file is excluded from the
+// SwiftPM library target; native/build-app.sh compiles it with SettingsBackend.swift and runs
+// it, so settings, information pages and inquiries are checked on every host build.
 import Foundation
 
 private func check(_ setting: P1100SettingsBackend.Setting, _ expected: String) throws {

@@ -18,14 +18,14 @@ It does not query hardware. Requires the macOS SDK, C compiler and system CUPS.
 Invoke on a background worker, supplying the associated CUPS queue name:
 
 ```sh
-target/inquiry/p1100-inquire --queue HP_LaserJet_P1100_native
+target/inquiry/p1100-inquire --queue "HP-LaserJet-Professional-P1102"
 ```
 
 The same helper can send one whitelisted information-page command directly over
 the guarded USB interface:
 
 ```sh
-target/inquiry/p1100-inquire --queue HP_LaserJet_P1100_native --page demo
+target/inquiry/p1100-inquire --queue "HP-LaserJet-Professional-P1102" --page demo
 ```
 
 `--page` accepts only `demo`, `configuration`, `supplyStatus`, or `cleaning`.
@@ -133,8 +133,8 @@ no sanitizer findings.
 - Built executable: **Mach-O 64-bit arm64**.
 - Sandbox-only execution without CUPS socket access: **exit 7**, no stdout,
   fails before USB selection/open.
-- One authorized read-only hardware execution against
-  `HP_LaserJet_P1100_native`: **exit 0**, JSON exactly as above. Selected serial
+- One authorized read-only hardware execution against the then-current
+  `HP_LaserJet_P1100_native` queue: **exit 0**, JSON exactly as above. Selected serial
   `000000000Q80E182PR1a`; Quiet Mode OFF, sleep 5 minutes, auto-off 240 minutes.
   `lpstat -W not-completed -o` before and after: **exit 0**, empty output.
   No page or settings command was sent.
@@ -157,4 +157,5 @@ no sanitizer findings.
 - Only printable ASCII identities are supported. Unknown USB URI query options
   are rejected intentionally. Any unrelated local queued job also blocks.
 - Querying may wake a sleeping printer. No wake/reset command is sent explicitly.
-- The helper performs no periodic monitoring, setting mutation, or information-page printing.
+- The helper performs no periodic monitoring and has no settings write path. Page mode sends
+  only the four fixed commands listed above, one per invocation.

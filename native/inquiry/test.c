@@ -1,3 +1,5 @@
+/* Hardware-free tests for inquiry.h: URI/identity policy, strict PJL replies, the four fixed
+ * page commands, and the transaction policy through a fake transport. No USB or CUPS here. */
 #include "inquiry.h"
 #include <assert.h>
 #include <stdlib.h>

@@ -1,5 +1,9 @@
 /* Standalone macOS helper. Uses the same IOUSBLib path as p1100-usbink,
- * with SDK declarations instead of duplicating its Rust vtable layout. */
+ * with SDK declarations instead of duplicating its Rust vtable layout.
+ *
+ * Without --page it sends the three fixed PJL INQUIRE requests and prints one JSON object.
+ * With --page it sends one whitelisted information-page or cleaning command. There is no
+ * settings write path here; see inquiry/README.md for the protocol and failure policy. */
 #include "inquiry.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOCFPlugIn.h>

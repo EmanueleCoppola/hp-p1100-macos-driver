@@ -6,11 +6,27 @@ import P1100SettingsBackend
 @main
 struct P1100UtilityApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var installation = DriverInstallation()
     init() { PrinterAssociation.shared.register() }
 
     var body: some Scene {
-        Window("P1100 Utility", id: "utility") { UtilityWindow().frame(minWidth: 690, minHeight: 400) }
+        Window("P1100 Utility Driver", id: "utility") {
+            Group {
+                if installation.phase == .ready {
+                    UtilityWindow()
+                } else {
+                    DriverInstallView(model: installation)
+                }
+            }
+            .frame(minWidth: 690, minHeight: 400)
+        }
             .defaultSize(width: 740, height: 440)
+            .commands {
+                CommandGroup(after: .appInfo) {
+                    Button("Remove P1100 Driver…") { installation.uninstall() }
+                        .disabled(installation.phase != .ready)
+                }
+            }
     }
 }
 
@@ -310,7 +326,7 @@ private extension Notification.Name {
     static let printerAssociationResolved = Notification.Name("PrinterAssociationResolved")
 }
 
-private final class PrinterAssociation: NSObject {
+final class PrinterAssociation: NSObject {
     static let shared = PrinterAssociation()
     private(set) var currentQueue: String?
 
@@ -322,6 +338,14 @@ private final class PrinterAssociation: NSObject {
             forEventClass: AEEventClass(0x61657674), // aevt
             andEventID: AEEventID(0x6f617070) // oapp
         )
+    }
+
+    func refresh(queue: String? = nil) {
+        let resolved = queue ?? Self.queuePointingToThisUtility()
+        currentQueue = resolved
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .printerAssociationResolved, object: resolved)
+        }
     }
 
     @objc private func handleOpenApplication(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {
@@ -337,10 +361,13 @@ private final class PrinterAssociation: NSObject {
         let directory = URL(fileURLWithPath: "/etc/cups/ppd", isDirectory: true)
         guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return nil }
         let expected = "*APPrinterUtilityPath: \"\(Bundle.main.bundleURL.path)\""
+        let filter = "*cupsFilter: \"application/vnd.cups-raster 100 /Library/Printers/p1100/p1100-filter\""
         let queues = files.filter { file in
             guard file.pathExtension == "ppd", let contents = try? String(contentsOf: file, encoding: .isoLatin1) else { return false }
-            return contents.components(separatedBy: .newlines).contains(expected)
+            let lines = contents.components(separatedBy: .newlines)
+            return lines.contains(expected) || lines.contains(filter)
         }.map { $0.deletingPathExtension().lastPathComponent }
+        if let recorded = driverQueue(), queues.contains(recorded) { return recorded }
         return queues.count == 1 ? queues[0] : nil
     }
 
