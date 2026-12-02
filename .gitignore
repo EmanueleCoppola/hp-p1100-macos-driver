@@ -1,5 +1,6 @@
 # Rust build output. The wasm builds used for verification land here too.
 /target/
+/dist/
 
 # Python bytecode from running the inspection and test scripts.
 __pycache__/
@@ -13,3 +14,6 @@ __pycache__/
 # capture for comparison, keep it out of version control unless it is small.
 *.raster
 *.jbg
+
+# JetBrains/IntelliJ project metadata. It was never meant to be in the repository.
+/.idea/
